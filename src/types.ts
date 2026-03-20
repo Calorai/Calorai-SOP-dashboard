@@ -25,7 +25,7 @@ export interface SOPSection {
 export interface SOP {
     id: string;
     title: string;
-    slug: 'monitoring' | 'testing' | 'deployment';
+    slug: string; // URL-safe string — built-in: 'monitoring' | 'testing' | 'deployment'
     description: string;
     version: string;
     lastUpdated: string;
@@ -34,6 +34,7 @@ export interface SOP {
     owner: string;
     sections: SOPSection[];
     checklist: ChecklistItem[];
+    isCustom?: boolean; // true for user-created SOPs persisted to localStorage
 }
 
 export interface ChecklistItem {

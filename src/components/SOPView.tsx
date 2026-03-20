@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
-import type { SOP, SOPStep, Member, Activity, StepStatus, StepStatusOverrides, ChecklistOverrides } from '../types';
+import { useState } from 'react';
+import type { SOP, SOPStep, StepStatus, StepStatusOverrides, ChecklistOverrides } from '../types';
 import StatusBadge from './StatusBadge';
 import Checklist from './Checklist';
-import ActivityFeed from './ActivityFeed';
-import { ChevronRight, Clock, GitBranch, User } from 'lucide-react';
+import { ChevronRight, Clock, GitBranch, User, Trash2, Pencil, Info } from 'lucide-react';
 
 // Cycle order for step status when user clicks
 const STATUS_CYCLE: StepStatus[] = ['pending', 'info', 'warning', 'done'];
@@ -198,18 +197,20 @@ function SectionBlock({ section, stepOverrides, onSetStepStatus }: SectionBlockP
 
 interface Props {
     sop: SOP;
-    members: Member[];
-    activities: Activity[];
     stepOverrides: StepStatusOverrides;
     checklistOverrides: ChecklistOverrides;
     onSetStepStatus: (stepId: string, status: StepStatus) => void;
     onSetChecklistStatus: (itemId: string, status: StepStatus) => void;
+    onDeleteSOP?: () => void;
+    onEditSOP: () => void; // opens edit modal
+    isEdited?: boolean;   // true if a built-in SOP has been overridden
 }
 
 export default function SOPView({
-    sop, members, activities,
+    sop,
     stepOverrides, checklistOverrides,
     onSetStepStatus, onSetChecklistStatus,
+    onDeleteSOP, onEditSOP, isEdited,
 }: Props) {
     // Compute overall progress from effective statuses
     const allSteps = sop.sections.flatMap(s => s.steps);
@@ -223,17 +224,74 @@ export default function SOPView({
             <div style={{ flex: 1, overflowY: 'auto', padding: '32px 36px' }}>
                 {/* Header */}
                 <div style={{ marginBottom: '28px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', flexWrap: 'wrap' }}>
                         <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
                             {sop.title}
                         </h1>
+                        {/* Status Label */}
                         <span style={{
-                            fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '999px',
-                            background: 'rgba(75,216,131,0.12)', color: 'var(--brand)',
-                            textTransform: 'uppercase', letterSpacing: '0.05em',
+                            fontSize: '10px', fontWeight: 600, padding: '3px 10px', borderRadius: '999px',
+                            background: 'rgba(75,216,131,0.06)', color: 'var(--brand)',
+                            border: '1px solid rgba(75,216,131,0.18)',
+                            textTransform: 'uppercase', letterSpacing: '0.06em',
                         }}>
                             {sop.status}
                         </span>
+
+                        {/* Optional Custom/Edited Badges */}
+                        {sop.isCustom && (
+                            <span style={{
+                                fontSize: '10px', fontWeight: 600, padding: '3px 10px', borderRadius: '999px',
+                                background: 'rgba(255,255,255,0.04)', color: 'var(--text-muted)',
+                                border: '1px solid rgba(255,255,255,0.12)',
+                                textTransform: 'uppercase', letterSpacing: '0.06em',
+                            }}>Custom</span>
+                        )}
+                        {isEdited && (
+                            <span style={{
+                                fontSize: '10px', fontWeight: 600, padding: '3px 10px', borderRadius: '999px',
+                                background: 'rgba(250,200,80,0.06)', color: '#FAC850',
+                                border: '1px solid rgba(250,200,80,0.20)',
+                                textTransform: 'uppercase', letterSpacing: '0.06em',
+                            }}>Edited</span>
+                        )}
+                        {/* Action buttons — right-aligned */}
+                        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <button
+                                onClick={onEditSOP}
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '5px',
+                                    background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-default)',
+                                    borderRadius: '7px', color: 'var(--text-secondary)', cursor: 'pointer',
+                                    fontSize: '11.5px', fontWeight: 500, padding: '4px 12px',
+                                    fontFamily: 'var(--font-sans)', transition: 'all 0.12s',
+                                }}
+                                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.10)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
+                                onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                            >
+                                <Pencil size={12} />
+                                Edit SOP
+                            </button>
+                            {onDeleteSOP && (
+                                <button
+                                    onClick={() => {
+                                        if (window.confirm(`Delete "${sop.title}"? This cannot be undone.`)) onDeleteSOP();
+                                    }}
+                                    style={{
+                                        display: 'flex', alignItems: 'center', gap: '5px',
+                                        background: 'rgba(232,80,58,0.08)', border: '1px solid rgba(232,80,58,0.25)',
+                                        borderRadius: '7px', color: '#E8503A', cursor: 'pointer',
+                                        fontSize: '11.5px', fontWeight: 500, padding: '4px 12px',
+                                        fontFamily: 'var(--font-sans)', transition: 'all 0.12s',
+                                    }}
+                                    onMouseEnter={e => { e.currentTarget.style.background = 'rgba(232,80,58,0.16)'; }}
+                                    onMouseLeave={e => { e.currentTarget.style.background = 'rgba(232,80,58,0.08)'; }}
+                                >
+                                    <Trash2 size={12} />
+                                    Delete
+                                </button>
+                            )}
+                        </div>
                     </div>
                     <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: '1.5', maxWidth: '560px' }}>
                         {sop.description}
@@ -272,10 +330,17 @@ export default function SOPView({
                         </div>
                     </div>
 
-                    {/* Hint */}
-                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', fontStyle: 'italic' }}>
-                        Click any status badge to cycle it · Click any checklist item to mark as done
-                    </p>
+                    {/* Interaction Hint */}
+                    <div style={{
+                        display: 'inline-flex', alignItems: 'center', gap: '8px',
+                        padding: '6px 14px', background: 'rgba(91,156,246,0.06)',
+                        borderRadius: '999px', border: '1px solid rgba(91,156,246,0.12)',
+                        marginTop: '18px', color: '#5B9CF6', fontSize: '11px', fontWeight: 500,
+                        letterSpacing: '0.01em',
+                    }}>
+                        <Info size={13} style={{ flexShrink: 0, opacity: 0.8 }} />
+                        <span>Interactive: Click status badges to cycle states or checklist items to toggle completion.</span>
+                    </div>
                 </div>
 
                 {/* Sections */}
@@ -289,17 +354,16 @@ export default function SOPView({
                 ))}
             </div>
 
-            {/* Right panel */}
+            {/* Right panel — Pre-flight checklist only */}
             <div style={{
                 width: '272px', flexShrink: 0, height: '100vh', overflowY: 'auto',
-                borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column',
+                borderLeft: '1px solid var(--border-subtle)',
             }}>
                 <Checklist
                     items={sop.checklist}
                     overrides={checklistOverrides}
                     onToggle={onSetChecklistStatus}
                 />
-                <ActivityFeed activities={activities} members={members} />
             </div>
         </div>
     );

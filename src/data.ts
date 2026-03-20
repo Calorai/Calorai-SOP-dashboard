@@ -292,8 +292,8 @@ const testingSOP: SOP = {
         { id: 't1', label: 'Statsig experiment created with correct flag name (≤40 chars)', status: 'done', required: true },
         { id: 't2', label: 'Variant keys defined and confirmed in Statsig', status: 'done', required: true },
         { id: 't3', label: 'payment/page.tsx updated with new experiment name', status: 'done', required: true },
-        { id: 't4', label: 'testScenarios.config.ts updated with new scenario', status: 'warning', required: true },
-        { id: 't5', label: 'Playwright test covers all active A/B variants', status: 'warning', required: true },
+        { id: 't4', label: 'testScenarios.config.ts updated with active scenarios', status: 'done', required: true },
+        { id: 't5', label: 'Playwright test covers all active A/B variants and plans', status: 'done', required: true },
         { id: 't6', label: 'doPurchase never set to true in production code', status: 'done', required: true },
         { id: 't7', label: 'GA4 and Clarity events verified after deploy', status: 'warning', required: false },
         { id: 't8', label: 'Full quiz flow tested end-to-end on staging', status: 'warning', required: true },
@@ -315,7 +315,7 @@ const testingSOP: SOP = {
                         'Use snake_case only — no hyphens, spaces, or special characters',
                         'Format: ab_test_[feature]_[type] — e.g., ab_test_full_length_payment',
                         'Variant keys short: full_length_test, control, with_social_proof',
-                        'Current active experiment: personalized_chart_plus_compression',
+                        'Check testScenarios.config.ts for the current active experiment key',
                     ],
                     tags: ['statsig', 'naming', 'critical'],
                 },
@@ -396,7 +396,7 @@ const testingSOP: SOP = {
                     substeps: [
                         'default_funnel — baseline full funnel run, default persona, no variant forcing',
                         'female_jeans_goal_funnel — baseline with female persona, goal=jeans, height=165, weight=65, dob=12/08/1998',
-                        'payment_page_test — statsig "personalized_chart_plus_compression", entry: direct, doPurchase: true, variants: with_social_proof + personalized_chart_plus_compression, plans: monthly + yearly',
+                        'payment_page_test — statsig type, entry: direct, doPurchase: true, plans: monthly + yearly — see testScenarios.config.ts for current experimentKey and variants',
                     ],
                     tags: ['scenarios', 'active'],
                 },
@@ -502,7 +502,7 @@ const testingSOP: SOP = {
                     description: 'buildTestUrl() generates variant-forcing URLs. For Statsig scenarios it appends ?override_[experimentKey]=[variantValue] to force which variant renders.',
                     status: 'info',
                     substeps: [
-                        'Example output: /payment?override_personalized_chart_plus_compression=with_social_proof',
+                        'Example output: /payment?override_[experimentKey]=[variantValue] — see testScenarios.config.ts for the current values',
                         'This override param bypasses Statsig user assignment and forces the variant directly',
                         'Verify by visiting the URL in a browser — the correct variant UI should render immediately',
                         'Baseline and URL-type scenarios: return the raw URL with no override appended',
@@ -581,7 +581,7 @@ const testingSOP: SOP = {
                         'Filter: Custom Tag "funnel_stage" → "payment" — payment page sessions',
                         'Filter: Custom Tag "error" → "payment_failure" — failed payment sessions',
                         'Filter: Custom Tag "error" → "funnel_crash" — sessions that hit the error boundary',
-                        'Filter: Custom Tag "ab_variant" → "personalized_chart_plus_compression" — variant sessions',
+                        'Filter: Custom Tag "ab_variant" → [active variant key] — update when experiment changes',
                     ],
                     tags: ['clarity', 'filters'],
                 },
@@ -609,7 +609,7 @@ const deploymentSOP: SOP = {
         { id: 'd5', label: 'Vercel deployment triggered and succeeded', status: 'done', required: true },
         { id: 'd6', label: 'Post-deploy health check returns HTTP 200', status: 'done', required: true },
         { id: 'd7', label: 'Sentry release tagged for new version', status: 'pending', required: false },
-        
+
     ],
     sections: [
         {
