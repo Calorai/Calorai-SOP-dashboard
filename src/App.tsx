@@ -1,29 +1,40 @@
 import React, { useState, useEffect } from 'react';
 import './index.css';
 import { SOPS, DEFAULT_MEMBERS, DEFAULT_ACTIVITIES } from './data';
-import type { SOP, Member, Activity } from './types';
+import type { SOP, Member, Activity, AllSOPOverrides, StepStatus } from './types';
 import Sidebar from './components/Sidebar';
 import SOPView from './components/SOPView';
 import MembersPanel from './components/MembersPanel';
-import ActivityFeed from './components/ActivityFeed';
 
 type View = 'monitoring' | 'testing' | 'deployment' | 'members';
 
+const EMPTY_OVERRIDES: AllSOPOverrides = {};
+
 export default function App() {
   const [activeView, setActiveView] = useState<View>('monitoring');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
   const [members, setMembers] = useState<Member[]>(() => {
     try {
       const stored = localStorage.getItem('calorai-sop-members');
       return stored ? JSON.parse(stored) : DEFAULT_MEMBERS;
     } catch { return DEFAULT_MEMBERS; }
   });
+
   const [activities, setActivities] = useState<Activity[]>(() => {
     try {
       const stored = localStorage.getItem('calorai-sop-activities');
       return stored ? JSON.parse(stored) : DEFAULT_ACTIVITIES;
     } catch { return DEFAULT_ACTIVITIES; }
   });
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Persisted SOP interactivity overrides
+  const [overrides, setOverrides] = useState<AllSOPOverrides>(() => {
+    try {
+      const stored = localStorage.getItem('calorai-sop-overrides');
+      return stored ? JSON.parse(stored) : EMPTY_OVERRIDES;
+    } catch { return EMPTY_OVERRIDES; }
+  });
 
   useEffect(() => {
     localStorage.setItem('calorai-sop-members', JSON.stringify(members));
@@ -32,6 +43,32 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('calorai-sop-activities', JSON.stringify(activities));
   }, [activities]);
+
+  useEffect(() => {
+    localStorage.setItem('calorai-sop-overrides', JSON.stringify(overrides));
+  }, [overrides]);
+
+  // Step status toggle
+  const setStepStatus = (sopSlug: string, stepId: string, status: StepStatus) => {
+    setOverrides(prev => ({
+      ...prev,
+      [sopSlug]: {
+        steps: { ...(prev[sopSlug]?.steps || {}), [stepId]: status },
+        checklist: prev[sopSlug]?.checklist || {},
+      },
+    }));
+  };
+
+  // Checklist item toggle
+  const setChecklistStatus = (sopSlug: string, itemId: string, status: StepStatus) => {
+    setOverrides(prev => ({
+      ...prev,
+      [sopSlug]: {
+        steps: prev[sopSlug]?.steps || {},
+        checklist: { ...(prev[sopSlug]?.checklist || {}), [itemId]: status },
+      },
+    }));
+  };
 
   const addMember = (member: Member) => {
     setMembers(prev => [...prev, member]);
@@ -55,18 +92,11 @@ export default function App() {
     setMembers(prev => prev.map(m => m.id === id ? { ...m, role } : m));
   };
 
-  const activeSOP = SOPS.find(s => s.slug === activeView);
+  const activeSOP: SOP | undefined = SOPS.find(s => s.slug === activeView);
+  const activeOverrides = activeSOP ? (overrides[activeSOP.slug] || { steps: {}, checklist: {} }) : { steps: {}, checklist: {} };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        width: '100%',
-        minHeight: '100vh',
-        background: 'var(--bg-page)',
-        overflow: 'hidden',
-      }}
-    >
+    <div style={{ display: 'flex', width: '100%', minHeight: '100vh', background: 'var(--bg-page)', overflow: 'hidden' }}>
       <Sidebar
         activeView={activeView}
         onNavigate={(v) => setActiveView(v as View)}
@@ -74,16 +104,7 @@ export default function App() {
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen(o => !o)}
       />
-
-      <main
-        style={{
-          flex: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          minWidth: 0,
-          transition: 'margin-left 0.3s var(--ease-out-quart)',
-        }}
-      >
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
         {activeView === 'members' ? (
           <MembersPanel
             members={members}
@@ -97,6 +118,10 @@ export default function App() {
             sop={activeSOP}
             members={members}
             activities={activities.filter(a => a.sopSlug === activeSOP.slug)}
+            stepOverrides={activeOverrides.steps}
+            checklistOverrides={activeOverrides.checklist}
+            onSetStepStatus={(stepId, status) => setStepStatus(activeSOP.slug, stepId, status)}
+            onSetChecklistStatus={(itemId, status) => setChecklistStatus(activeSOP.slug, itemId, status)}
           />
         ) : null}
       </main>

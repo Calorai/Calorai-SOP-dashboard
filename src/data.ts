@@ -48,12 +48,12 @@ const monitoringSOP: SOP = {
                 {
                     id: 'step-1-2',
                     title: 'Slack channel routing map',
-                    description: 'Errors are routed to one of two Slack channels based on error_type tag.',
+                    description: 'Errors are routed to one of two Slack channels based on the error_type tag.',
                     status: 'info',
                     substeps: [
                         '#payment-errors — payment_error, stripe_error, checkout_session_error → SLACK_WEBHOOK_URL',
                         '#funnel-errors — quiz_error, loading_error, api_error, webhook_error, profile_save_error, navigation_error, success_page_error, form_error, validation_error → SLACK_FUNNEL_WEBHOOK_URL',
-                        'Fallback: if SLACK_FUNNEL_WEBHOOK_URL not set, funnel errors fall back to SLACK_WEBHOOK_URL',
+                        'Fallback: if SLACK_FUNNEL_WEBHOOK_URL is not set, funnel errors fall back to SLACK_WEBHOOK_URL',
                     ],
                     tags: ['slack', 'routing'],
                 },
@@ -66,36 +66,34 @@ const monitoringSOP: SOP = {
             steps: [
                 {
                     id: 'step-2-1',
-                    title: 'sentryService.ts — capture functions',
-                    description: 'All errors must go through sentryService.ts. Never call Sentry.captureException directly.',
+                    title: 'Capture functions — one per error type',
+                    description: 'All errors must go through sentryService.ts. Never call Sentry.captureException directly from page components.',
                     status: 'done',
                     substeps: [
-                        'capturePaymentError(error, context) → payment_error → #payment-errors',
-                        'captureStripeError(error, context) → stripe_error → #payment-errors',
-                        'captureCheckoutSessionError(error, planId?, context?) → checkout_session_error → #payment-errors',
-                        'captureQuizError(step, stepName, error, formData?) → quiz_error → #funnel-errors',
-                        'captureLoadingError(screen, error, context?) → loading_error → #funnel-errors',
-                        'captureUserProfileSaveError(error, stage, context?) → profile_save_error → #funnel-errors',
-                        'captureNavigationError(from, to, error, context?) → navigation_error → #funnel-errors',
-                        'captureSuccessPageError(error, context?) → success_page_error → #funnel-errors',
-                        'captureAPIError(error, endpoint?, context?) → api_error → #funnel-errors',
-                        'captureWebhookError(error, webhookName?, context?) → webhook_error → #funnel-errors',
+                        'capturePaymentError → payment_error → #payment-errors',
+                        'captureStripeError → stripe_error → #payment-errors',
+                        'captureCheckoutSessionError → checkout_session_error → #payment-errors',
+                        'captureQuizError(step, stepName, error) → quiz_error → #funnel-errors',
+                        'captureLoadingError(screen, error) → loading_error → #funnel-errors',
+                        'captureUserProfileSaveError(error, stage) → profile_save_error → #funnel-errors',
+                        'captureNavigationError(from, to, error) → navigation_error → #funnel-errors',
+                        'captureSuccessPageError(error) → success_page_error → #funnel-errors',
+                        'captureAPIError(error, endpoint?) → api_error → #funnel-errors',
+                        'captureWebhookError(error, webhookName?) → webhook_error → #funnel-errors',
                     ],
-                    tags: ['sentry', 'errors', 'code'],
+                    tags: ['sentry', 'errors'],
                 },
                 {
                     id: 'step-2-2',
                     title: 'Required tags on every event',
-                    description: 'Every Sentry event must include these tags for routing to work correctly.',
+                    description: 'Every Sentry event must include error_type and error_source: new_funnel. The error_source tag is what the Sentry Alert Rule filters on to avoid routing unrelated events to Slack.',
                     status: 'info',
-                    code: `captureError(error, {
-  tags: {
-    error_type: "quiz_error",     // Routes to correct Slack channel
-    error_source: "new_funnel",   // Alert Rule filter — MUST always be set
-    funnel_stage: "quiz",
-    replay_url: getReplayUrl(),   // Session replay button in Slack
-  }
-});`,
+                    substeps: [
+                        'error_type — routes to the correct Slack channel',
+                        'error_source: "new_funnel" — required filter tag for Alert Rules',
+                        'funnel_stage — "quiz", "payment", or "success"',
+                        'replay_url — Sentry session replay URL, shown as a button in Slack',
+                    ],
                     tags: ['sentry', 'tags'],
                 },
             ],
@@ -107,27 +105,27 @@ const monitoringSOP: SOP = {
             steps: [
                 {
                     id: 'step-3-1',
-                    title: 'Webhook verification flow',
-                    description: 'The /api/sentry-webhook endpoint verifies every incoming request using HMAC-SHA256.',
+                    title: 'Webhook signature verification',
+                    description: 'The /api/sentry-webhook endpoint verifies every incoming request using HMAC-SHA256 before processing.',
                     status: 'done',
                     substeps: [
-                        'Read raw body as text BEFORE JSON.parse (required for HMAC)',
-                        'Read sentry-hook-signature header',
+                        'Read raw body as text BEFORE JSON.parse — required for HMAC correctness',
+                        'Read sentry-hook-signature header from the request',
                         'Compute HMAC-SHA256 of raw body using SENTRY_WEBHOOK_SECRET',
                         'Compare using timing-safe equals — return HTTP 401 on mismatch',
-                        'In local dev: set SENTRY_SKIP_SIG_VERIFY=true to bypass',
+                        'In local dev: set SENTRY_SKIP_SIG_VERIFY=true to bypass signature check',
                     ],
                     tags: ['security', 'webhook'],
                 },
                 {
                     id: 'step-3-2',
-                    title: 'Sentry alert rules setup',
-                    description: 'Two alert rules must be configured in Sentry → Alerts → Alert Rules.',
+                    title: 'Sentry alert rules — two rules required',
+                    description: 'Two separate alert rules must be configured in Sentry → Alerts → Alert Rules.',
                     status: 'warning',
                     substeps: [
                         'Rule 1 (Payment): error_source = new_funnel AND error_type in [payment_error, stripe_error, checkout_session_error] → CalorAI Internal Integration webhook',
                         'Rule 2 (Funnel): error_source = new_funnel AND error_type NOT in payment types → CalorAI Internal Integration webhook — threshold: >1 in 5 min',
-                        'IMPORTANT: Use Internal Integration (custom webhook), NOT the native Sentry-Slack integration',
+                        'IMPORTANT: Use Internal Integration (custom webhook), NOT the native Sentry-Slack integration — the webhook is what builds the rich Block Kit messages',
                     ],
                     tags: ['sentry', 'alerts'],
                 },
@@ -141,31 +139,26 @@ const monitoringSOP: SOP = {
                 {
                     id: 'step-4-1',
                     title: 'GET /api/monitoring/funnel-health',
-                    description: 'Synthetic health check — called every 5 minutes by Uptime Robot or n8n cron.',
+                    description: 'Synthetic health check endpoint — called every 5 minutes by Uptime Robot or n8n cron. Checks Supabase, Stripe, n8n, and env vars in parallel.',
                     status: 'done',
                     substeps: [
-                        'Supabase: GET REST query to test_user_profile table (Critical)',
-                        'Stripe: GET to api.stripe.com/v1/balance (Critical)',
-                        'n8n Webhook: HEAD request to NEXT_PUBLIC_N8N_INITIAL_WEBHOOK_URL (Non-critical)',
-                        'Env Vars: Verify all 8 required env vars are set (Critical)',
-                        'All checks run in parallel via Promise.allSettled()',
+                        'Supabase: GET REST query to test_user_profile table — classified as Critical',
+                        'Stripe: GET to api.stripe.com/v1/balance — classified as Critical',
+                        'n8n Webhook: HEAD request to NEXT_PUBLIC_N8N_INITIAL_WEBHOOK_URL — Non-critical',
+                        'Env Vars: Verify all 8 required env vars are set — classified as Critical',
+                        'healthy = HTTP 200 (all pass), degraded = HTTP 200 (1 critical fail), down = HTTP 503 (2+ critical fail)',
+                        'If status is degraded or down, the endpoint also auto-posts a Slack alert',
                     ],
-                    code: `// Status codes:
-// healthy  → HTTP 200  (all checks pass)
-// degraded → HTTP 200  (1 critical check failed)
-// down     → HTTP 503  (2+ critical checks failed)
-
-// Also auto-posts Slack alert if status is degraded or down`,
                     tags: ['health', 'uptime'],
                 },
                 {
                     id: 'step-4-2',
                     title: 'Setting up external uptime monitoring',
-                    description: 'Point Uptime Robot or BetterUptime to the health endpoint.',
+                    description: 'Point Uptime Robot or BetterUptime to the health endpoint for automatic alerting.',
                     status: 'warning',
                     substeps: [
                         'URL: https://calorai.ai/api/monitoring/funnel-health',
-                        'Interval: Every 5 minutes',
+                        'Check interval: every 5 minutes',
                         'Alert trigger: HTTP 503 response',
                         'Alternative: n8n cron job hitting the endpoint every 5 minutes',
                     ],
@@ -181,26 +174,26 @@ const monitoringSOP: SOP = {
                 {
                     id: 'step-5-1',
                     title: 'FunnelErrorBoundary — page coverage',
-                    description: 'All three main funnel routes must be wrapped with the error boundary.',
+                    description: 'All three main funnel routes must be wrapped with the error boundary to prevent blank white screens.',
                     status: 'done',
                     substeps: [
-                        '/form → FormPage wrapped with <FunnelErrorBoundary page="quiz">',
-                        '/payment → PaymentPage inside Suspense wrapped with <FunnelErrorBoundary page="payment">',
-                        '/success → SuccessPageContent inside Suspense wrapped with <FunnelErrorBoundary page="success">',
+                        '/form → FormPage wrapped with FunnelErrorBoundary page="quiz"',
+                        '/payment → PaymentPage inside Suspense, wrapped with FunnelErrorBoundary page="payment"',
+                        '/success → SuccessPageContent inside Suspense, wrapped with FunnelErrorBoundary page="success"',
                     ],
                     tags: ['react', 'boundary'],
                 },
                 {
                     id: 'step-5-2',
                     title: 'What the boundary does on crash',
-                    description: 'On componentDidCatch, the boundary fires the right capture function and shows a fallback UI.',
+                    description: 'On componentDidCatch, the boundary fires the right capture function based on the page prop, and renders a fallback UI instead of a blank screen.',
                     status: 'info',
                     substeps: [
                         'page="quiz" → captureQuizError(step, stepName, error)',
-                        'page="loading" | "benefits" → captureLoadingError(screen, error)',
-                        'page="success" | "confirmation" → captureSuccessPageError(error)',
-                        'page="payment" → Sentry.captureException with checkout_session_error tag',
-                        'Also fires Clarity event "funnel_crash" for session filtering',
+                        'page="loading" or "benefits" → captureLoadingError(screen, error)',
+                        'page="success" or "confirmation" → captureSuccessPageError(error)',
+                        'page="payment" → direct Sentry.captureException with checkout_session_error tag',
+                        'Also fires Clarity event "funnel_crash" for session filtering in Clarity dashboard',
                         'Fallback UI: "Something went wrong" card with Try Again + Refresh Page buttons',
                     ],
                     tags: ['react', 'ux', 'boundary'],
@@ -209,30 +202,30 @@ const monitoringSOP: SOP = {
         },
         {
             id: 's6',
-            title: 'Environment Variables Reference',
+            title: 'Environment Variables',
             icon: '🔑',
             steps: [
                 {
                     id: 'step-6-1',
-                    title: 'Required env vars — local (.env.local)',
-                    description: 'These must be set locally for monitoring to work in dev.',
+                    title: 'Local dev — .env.local',
+                    description: 'These must be set locally for monitoring to work in development.',
                     status: 'info',
                     substeps: [
                         'SLACK_WEBHOOK_URL — Slack incoming webhook for #payment-errors',
                         'SLACK_FUNNEL_WEBHOOK_URL — Slack incoming webhook for #funnel-errors',
                         'SENTRY_WEBHOOK_SECRET — HMAC secret from Sentry Internal Integration',
-                        'SENTRY_SKIP_SIG_VERIFY=true — Bypass signature check in local dev',
-                        'NEXT_PUBLIC_SENTRY_FORCE_DEV=true — Enable Sentry in local dev',
+                        'SENTRY_SKIP_SIG_VERIFY=true — bypasses signature check in local dev',
+                        'NEXT_PUBLIC_SENTRY_FORCE_DEV=true — enables Sentry in local dev mode',
                     ],
                     tags: ['env', 'secrets'],
                 },
                 {
                     id: 'step-6-2',
-                    title: 'Required env vars — production (Vercel)',
-                    description: 'Add all of these to Vercel → Settings → Environment Variables.',
+                    title: 'Production — Vercel environment variables',
+                    description: 'Add all of these to Vercel → Project → Settings → Environment Variables.',
                     status: 'warning',
                     substeps: [
-                        'SLACK_FUNNEL_WEBHOOK_URL ← NEW — must add to Vercel separately',
+                        'SLACK_FUNNEL_WEBHOOK_URL — NEW, must be added to Vercel manually',
                         'SLACK_WEBHOOK_URL — already set',
                         'SENTRY_WEBHOOK_SECRET — already set',
                         'NEXT_PUBLIC_SUPABASE_URL — already set',
@@ -255,33 +248,27 @@ const monitoringSOP: SOP = {
                     title: 'Simulate all error types locally',
                     description: 'Use test-webhook.js to simulate all 10 error types without triggering real browser errors.',
                     status: 'done',
-                    code: `# Make sure Next.js is running first:
-npm run dev
-
-# Then in a new terminal:
-node test-webhook.js             # All 10 scenarios
-node test-webhook.js quiz        # Just quiz error
-node test-webhook.js payment     # Payment error
-node test-webhook.js health      # Backend health check
-
-# Expected output:
-# ✅ HTTP 200 — routed to: funnel
-# ✅ HTTP 200 — routed to: payment`,
+                    substeps: [
+                        'Start Next.js: npm run dev in one terminal',
+                        'In a second terminal: node test-webhook.js — runs all 10 scenarios',
+                        'Run a specific type: node test-webhook.js quiz / payment / stripe / health',
+                        'Expected: HTTP 200 "routed to: funnel" for funnel errors, "routed to: payment" for payment errors',
+                        'Expected Slack: 3 messages in #payment-errors, 7 messages in #funnel-errors',
+                    ],
                     tags: ['testing', 'local'],
                 },
                 {
                     id: 'step-7-2',
-                    title: 'Full end-to-end Sentry test',
-                    description: 'Trigger a real Sentry event from the browser.',
+                    title: 'Full end-to-end Sentry test from browser',
+                    description: 'Trigger a real Sentry event from the browser to verify the complete flow.',
                     status: 'info',
                     substeps: [
-                        'Set NEXT_PUBLIC_SENTRY_FORCE_DEV=true in .env.local',
+                        'Set NEXT_PUBLIC_SENTRY_FORCE_DEV=true in .env.local, then restart the dev server',
                         'Open Chrome → navigate to /form',
-                        'Open DevTools Network tab',
-                        'Navigate to Step 12 (Email Capture)',
-                        'Type a valid email and click Continue',
-                        'Watch Network for POST to n8n.calorai.ai',
-                        'If save fails → captureUserProfileSaveError() fires → Sentry event → Slack alert',
+                        'Open DevTools → Network tab',
+                        'Navigate to Step 12 (Email Capture) and type a valid email',
+                        'Click Continue → watch Network for POST to n8n.calorai.ai',
+                        'If the save fails → captureUserProfileSaveError() fires → Sentry event → Slack alert within 30s',
                     ],
                     tags: ['testing', 'e2e', 'sentry'],
                 },
@@ -320,13 +307,13 @@ const testingSOP: SOP = {
                 {
                     id: 'test-1-1',
                     title: 'Naming conventions — avoid breaking Statsig',
-                    description: 'Statsig enforces a 40-character limit on experiment names. Always verify before creating.',
+                    description: 'Statsig enforces a strict 40-character limit on experiment names and variant keys. Always verify length before creating.',
                     status: 'critical',
                     substeps: [
                         'Max 40 characters for experiment name',
                         'Max 40 characters for variant/gate keys',
-                        'Use snake_case only — no hyphens, spaces, or special chars',
-                        'Format: ab_test_[feature]_[type] e.g., ab_test_full_length_payment',
+                        'Use snake_case only — no hyphens, spaces, or special characters',
+                        'Format: ab_test_[feature]_[type] — e.g., ab_test_full_length_payment',
                         'Variant keys should be short and descriptive: full_length_test, control',
                     ],
                     tags: ['statsig', 'naming', 'critical'],
@@ -334,32 +321,29 @@ const testingSOP: SOP = {
                 {
                     id: 'test-1-2',
                     title: 'Submit A/B test via n8n webhook',
-                    description: 'All A/B tests must be submitted through the n8n webhook, not directly in Statsig UI.',
+                    description: 'All A/B tests must be submitted through the n8n webhook, not created directly in the Statsig UI.',
                     status: 'info',
                     substeps: [
-                        'Use /ab-test-creator workflow in the AI agent',
-                        'Or POST directly to n8n AB Test Creation webhook',
+                        'Use the /ab-test-creator workflow in the AI agent',
+                        'Or POST directly to n8n AB Test Creation webhook endpoint',
                         'Required fields: experiment_name, variants (with weights), description, hypothesis',
-                        'After creation: verify in Statsig → Experiments → confirm name matches exactly',
+                        'After creation: verify in Statsig → Experiments — confirm name matches exactly (case-sensitive)',
                     ],
                     tags: ['statsig', 'n8n', 'ab-test'],
                 },
                 {
                     id: 'test-1-3',
-                    title: 'Wiring A/B test in code',
-                    description: 'After creating the experiment in Statsig, wire it into the codebase.',
+                    title: 'Wiring the A/B test into the codebase',
+                    description: 'After the experiment exists in Statsig, add the feature gate logic to the relevant component.',
                     status: 'info',
-                    code: `// In payment/page.tsx or LoadingPlan.tsx:
-const experiment = useExperiment('ab_test_full_length_payment');
-const variant = experiment.get('variant', 'control');
-
-// Conditional rendering:
-if (variant === 'full_length_test') {
-  // Render variant UI
-} else {
-  // Render control UI
-}`,
-                    tags: ['code', 'statsig', 'react'],
+                    substeps: [
+                        'Import useExperiment from the Statsig React SDK',
+                        'Call useExperiment with the exact experiment name string from Statsig',
+                        'Call experiment.get("variant", "control") — "control" is the fallback if unassigned',
+                        'Wrap variant-specific UI in conditionals: if (variant === "full_length_test")',
+                        'Apply the change in payment/page.tsx or LoadingPlan.tsx depending on what is being tested',
+                    ],
+                    tags: ['statsig', 'react'],
                 },
             ],
         },
@@ -371,49 +355,43 @@ if (variant === 'full_length_test') {
                 {
                     id: 'test-2-1',
                     title: 'Running automation tests',
-                    description: 'Playwright tests cover the full funnel flow including payment.',
+                    description: 'Playwright tests cover the full funnel flow including payment. Run in UI mode for debugging.',
                     status: 'info',
-                    code: `# Run all Playwright tests:
-npx playwright test
-
-# Run specific test file:
-npx playwright test tests/funnel-flow.spec.ts
-
-# Run with UI mode (recommended for debugging):
-npx playwright test --ui
-
-# Run headed (see browser):
-npx playwright test --headed`,
+                    substeps: [
+                        'Run all tests: npx playwright test',
+                        'Run a specific file: npx playwright test tests/funnel-flow.spec.ts',
+                        'Run with visible browser: npx playwright test --headed',
+                        'Debug interactively: npx playwright test --ui',
+                        'View HTML report after run: npx playwright show-report',
+                    ],
                     tags: ['playwright', 'automation'],
                 },
                 {
                     id: 'test-2-2',
                     title: 'Payment plan selection — known gotcha',
-                    description: 'When switching plans quickly, there is a debounce/disable state that must be handled.',
+                    description: 'The payment page disables plan switching for 500ms after a selection. Tests must account for this.',
                     status: 'warning',
                     substeps: [
-                        'The payment page disables plan switching for 500ms after selection',
-                        'Always await for the plan card to be enabled before clicking',
-                        'Use waitForSelector with state="enabled" to avoid race conditions',
-                        'The full_length_test variant defaults to yearly — explicitly click monthly if needed',
-                        'Verify the correct plan is reflected in the Stripe element before submitting',
+                        'The payment page disables plan switching for 500ms after each click — race condition risk',
+                        'Always await for the plan card to be in an enabled state before clicking',
+                        'Use waitForSelector with state="enabled" to avoid flaky clicks',
+                        'The full_length_test variant defaults to yearly — explicitly click monthly if testing that plan',
+                        'Verify the correct plan name is visible in the Stripe Elements section before submitting',
                     ],
                     tags: ['playwright', 'payment', 'gotcha'],
                 },
                 {
                     id: 'test-2-3',
-                    title: 'A/B variant testing in Playwright',
-                    description: 'Force a specific A/B variant by overriding Statsig in the test.',
+                    title: 'Forcing A/B variant in Playwright',
+                    description: 'Override Statsig locally via localStorage or URL param to force a specific variant for testing.',
                     status: 'info',
-                    code: `// In playwright test — override Statsig via localStorage:
-await page.addInitScript(() => {
-  localStorage.setItem('statsig_override', JSON.stringify({
-    'ab_test_full_length_payment': { variant: 'full_length_test' }
-  }));
-});
-
-await page.goto('/payment');
-// Now page renders the full_length_test variant`,
+                    substeps: [
+                        'Inject a localStorage override in addInitScript before page.goto()',
+                        'Set key "statsig_override" to JSON: { "[experiment_name]": { "variant": "[key]" } }',
+                        'Navigate to /payment after the override is set',
+                        'The page will render the forced variant regardless of actual Statsig assignment',
+                        'This approach works without needing a real Statsig API connection',
+                    ],
                     tags: ['playwright', 'ab-test', 'statsig'],
                 },
             ],
@@ -425,33 +403,34 @@ await page.goto('/payment');
             steps: [
                 {
                     id: 'test-3-1',
-                    title: 'Full quiz flow checklist',
-                    description: 'Run through this checklist before any production deployment.',
+                    title: 'Full quiz flow — run before every deploy',
+                    description: 'Walk through the entire funnel manually before any production deployment.',
                     status: 'info',
                     substeps: [
                         'Step 1: Gender selection → verify correct empathy images load per segment',
-                        'Step 2-4: Age, goal, activity → verify conditional logic routes correctly',
-                        'Step 5-8: Body metrics → verify male/female 30-49 empathy image bug is fixed',
-                        'Step 9-11: Diet, allergies, health conditions',
-                        'Step 12: Email capture → verify Supabase save + n8n webhook fires',
-                        'LoadingPlan → verify progress animation and step checklist',
-                        '/payment → verify pricing tiers render, Stripe Elements load',
-                        '/success → verify phone input, WhatsApp handoff link',
+                        'Steps 2-4: Age, goal, activity → verify conditional routing logic is correct',
+                        'Steps 5-8: Body metrics → verify male/female 30-49 empathy image bug remains fixed',
+                        'Steps 9-11: Diet, allergies, health conditions',
+                        'Step 12: Email → verify Supabase save + n8n webhook fires in Network tab',
+                        'LoadingPlan → verify progress animation and checklist items complete correctly',
+                        '/payment → verify pricing tiers render and Stripe Elements load without errors',
+                        '/success → verify phone input collects correctly and WhatsApp handoff link appears',
                     ],
                     tags: ['qa', 'funnel', 'checklist'],
                 },
                 {
                     id: 'test-3-2',
                     title: 'Empathy image segment validation',
-                    description: 'Empathy images are keyed by gender + age + goal. Validate the mapping table.',
+                    description: 'Empathy images are keyed by gender + age group + goal. Always validate the full mapping table after any image-related change.',
                     status: 'warning',
                     substeps: [
                         'Female + Lose Weight: f_lw_18-29, f_lw_30-49, f_lw_50+',
                         'Male + Lose Weight: m_lw_18-29, m_lw_30-49, m_lw_50+',
                         'Female + Build Muscle: f_bm_18-29, f_bm_30-49, f_bm_50+',
                         'Male + Build Muscle: m_bm_18-29, m_bm_30-49, m_bm_50+',
-                        'Maintain Weight: m_m_*, f_m_* variants',
-                        'CRITICAL: Male 30-49 empathy image bug was previously a duplicate — verify fix is in production',
+                        'Maintain Weight (male): m_m_* variants',
+                        'Maintain Weight (female): f_m_* variants',
+                        'CRITICAL: Male 30-49 empathy image was previously a duplicate — verify fix is live in production',
                     ],
                     tags: ['qa', 'images', 'empathy'],
                 },
@@ -465,13 +444,13 @@ await page.goto('/payment');
                 {
                     id: 'test-4-1',
                     title: 'Verifying GA4 events fire correctly',
-                    description: 'Use GA4 DebugView to confirm events across the funnel.',
+                    description: 'Use GA4 DebugView to confirm all tracking events are firing across the funnel.',
                     status: 'info',
                     substeps: [
-                        'Enable GA4 DebugView: Chrome extension "GA4 Debug" or ?debug_mode=1 URL param',
+                        'Enable GA4 DebugView: use Chrome extension "GA4 Debug" or append ?debug_mode=1 to the URL',
                         'Events to verify: page_view, quiz_step_complete, email_captured, payment_initiated, payment_success',
-                        'A/B test events: ab_test_assigned (with experiment_name and variant params)',
-                        'For RTL (Arabic) locale: verify events still fire with correct language param',
+                        'For A/B tests: verify ab_test_assigned event fires with experiment_name and variant params',
+                        'For Arabic (RTL) locale: verify events still fire with the correct language parameter',
                     ],
                     tags: ['ga4', 'analytics', 'tracking'],
                 },
@@ -485,29 +464,29 @@ await page.goto('/payment');
                 {
                     id: 'test-5-1',
                     title: 'Clarity setup verification',
-                    description: 'Microsoft Clarity replaced Hotjar. Verify it is loading and recording correctly.',
+                    description: 'Microsoft Clarity replaced Hotjar. Verify it loads in production and fires the correct custom events.',
                     status: 'done',
                     substeps: [
-                        'Clarity loads only in production (NODE_ENV=production check)',
-                        'User identification: clarity("identify", userId) fires on email capture',
-                        'Funnel stage tag fires at each route: form, payment, success',
-                        'Error tagging: clarity("set", "error", errorType) fires on any captured error',
-                        'Payment failure tag fires on Stripe decline',
-                        'Confirm heatmaps are visible in Clarity dashboard within 24h of deployment',
+                        'Clarity loads only in production — NODE_ENV=production guard prevents dev noise',
+                        'User identification: clarity("identify", userId) fires on email capture at Step 12',
+                        'Funnel stage tag: fires at each route — form, payment, success',
+                        'Error tagging: clarity("set", "error", errorType) fires alongside every Sentry capture',
+                        'Payment failure tag fires on Stripe card decline',
+                        'Allow 24h after deploy — heatmaps appear in Clarity dashboard after first sessions',
                     ],
                     tags: ['clarity', 'analytics'],
                 },
                 {
                     id: 'test-5-2',
-                    title: 'Clarity filters to create',
-                    description: 'Create these filters in Microsoft Clarity dashboard for team visibility.',
+                    title: 'Clarity filters to create in dashboard',
+                    description: 'Create these saved filters in the Microsoft Clarity dashboard for team-wide visibility.',
                     status: 'warning',
                     substeps: [
-                        'Filter: Custom Tag = funnel_stage → form (shows all quiz sessions)',
-                        'Filter: Custom Tag = funnel_stage → payment (shows payment page sessions)',
-                        'Filter: Custom Tag = error → payment_failure (shows failed payments)',
-                        'Filter: Custom Tag = error → funnel_crash (shows crash sessions)',
-                        'Filter: A/B variant = full_length_test (shows experiment variant sessions)',
+                        'Filter: Custom Tag "funnel_stage" → "form" — shows all quiz sessions',
+                        'Filter: Custom Tag "funnel_stage" → "payment" — shows payment page sessions',
+                        'Filter: Custom Tag "error" → "payment_failure" — shows sessions with failed payments',
+                        'Filter: Custom Tag "error" → "funnel_crash" — shows sessions that hit the error boundary',
+                        'Filter: Custom Tag "ab_variant" → "full_length_test" — shows experiment variant sessions',
                     ],
                     tags: ['clarity', 'filters'],
                 },
@@ -528,11 +507,11 @@ const deploymentSOP: SOP = {
     category: 'Operations',
     owner: 'Srihari',
     checklist: [
-        { id: 'd1', label: 'All tests pass: npm run build completes without errors', status: 'done', required: true },
+        { id: 'd1', label: 'npm run build passes locally without errors', status: 'done', required: true },
         { id: 'd2', label: 'New env vars added to Vercel before deploy', status: 'warning', required: true },
         { id: 'd3', label: 'SLACK_FUNNEL_WEBHOOK_URL confirmed in Vercel prod env', status: 'warning', required: true },
         { id: 'd4', label: 'Git branch merged to main/master', status: 'done', required: true },
-        { id: 'd5', label: 'Vercel deployment webhook triggered automatically', status: 'done', required: true },
+        { id: 'd5', label: 'Vercel deployment triggered and succeeded', status: 'done', required: true },
         { id: 'd6', label: 'Post-deploy health check returns HTTP 200', status: 'done', required: true },
         { id: 'd7', label: 'Sentry release tagged for new version', status: 'pending', required: false },
         { id: 'd8', label: 'Slack #deployments channel notified', status: 'done', required: false },
@@ -546,45 +525,41 @@ const deploymentSOP: SOP = {
                 {
                     id: 'dep-1-1',
                     title: 'Build verification — run locally first',
-                    description: 'Always verify the build succeeds locally before pushing to main.',
+                    description: 'Always verify the build succeeds locally before pushing to main. A clean local build dramatically reduces the chance of a failed Vercel deployment.',
                     status: 'done',
-                    code: `# Verify build passes:
-npm run build
-
-# Run type checks:
-npx tsc --noEmit
-
-# Check for lint errors:
-npm run lint
-
-# Expected: zero errors, zero TypeScript warnings`,
+                    substeps: [
+                        'Run npm run build and wait for it to complete',
+                        'Run npx tsc --noEmit to catch any TypeScript errors',
+                        'Run npm run lint to catch ESLint warnings',
+                        'Expected result: zero errors, zero TypeScript warnings, zero lint failures',
+                    ],
                     tags: ['build', 'pre-deploy'],
                 },
                 {
                     id: 'dep-1-2',
                     title: 'Environment variable audit',
-                    description: 'Verify all required env vars are present in Vercel before deploying.',
+                    description: 'Verify all required env vars are present in Vercel before pushing. NEXT_PUBLIC_ vars are baked in at build time — they must be set before the build starts.',
                     status: 'warning',
                     substeps: [
                         'Go to Vercel → Project → Settings → Environment Variables',
                         'Verify Production, Preview, and Development environments each have required vars',
-                        'SLACK_FUNNEL_WEBHOOK_URL — add this if deploying monitoring changes',
-                        'Any new NEXT_PUBLIC_ vars must be added before the build (they are baked in at build time)',
+                        'Any new NEXT_PUBLIC_ vars must be added before the build — they are baked in at build time',
                         'Server-side vars (without NEXT_PUBLIC_) are loaded at runtime — safe to add anytime',
+                        'SLACK_FUNNEL_WEBHOOK_URL — add this if deploying monitoring changes for the first time',
                     ],
                     tags: ['env', 'vercel', 'critical'],
                 },
                 {
                     id: 'dep-1-3',
                     title: 'A/B test safety check',
-                    description: 'When deploying code changes that affect A/B tests, extra caution is needed.',
+                    description: 'When deploying code that touches A/B test logic, extra caution is required. Renaming a running experiment breaks assignment continuity.',
                     status: 'warning',
                     substeps: [
-                        'Confirm experiment name in code matches Statsig exactly (case-sensitive)',
-                        'Verify variant key names match: full_length_test, control (not control_group)',
-                        'Do not rename running experiments — it breaks assignment continuity',
-                        'If changing experiment logic, pause the experiment first in Statsig',
-                        'After deployment, verify Statsig experiment is still running in dashboard',
+                        'Confirm experiment name in code matches Statsig exactly — it is case-sensitive',
+                        'Verify variant key names match Statsig: full_length_test, control (not control_group)',
+                        'Never rename a running experiment — pause it in Statsig first',
+                        'If changing experiment logic, pause the experiment first, deploy, then resume',
+                        'After deployment, verify Statsig experiment shows "Running" status in dashboard',
                     ],
                     tags: ['ab-test', 'statsig', 'deploy'],
                 },
@@ -597,46 +572,45 @@ npm run lint
             steps: [
                 {
                     id: 'dep-2-1',
-                    title: 'Standard deployment flow (Vercel + Git)',
-                    description: 'Vercel auto-deploys on push to main. Preview deployments on PRs.',
+                    title: 'Standard deployment flow',
+                    description: 'Vercel auto-deploys on push to main. Preview deployments are created automatically for every PR.',
                     status: 'done',
                     substeps: [
-                        '1. Create feature branch from main: git checkout -b feat/your-feature',
-                        '2. Develop → commit with descriptive message',
-                        '3. Push branch → Vercel creates Preview Deployment automatically',
-                        '4. Test on Preview URL (format: calorai-funnel-git-feat-xxx.vercel.app)',
-                        '5. Create PR → review + approve',
+                        '1. Create a feature branch from main',
+                        '2. Develop and commit with a descriptive message',
+                        '3. Push the branch — Vercel creates a Preview Deployment automatically',
+                        '4. Test on the Preview URL (format: calorai-funnel-git-feat-xxx.vercel.app)',
+                        '5. Create a PR → review and approve',
                         '6. Merge to main → Vercel deploys to Production automatically',
-                        '7. Monitor: Vercel deployment logs + Slack for any errors within 5 min',
+                        '7. Monitor for 5 minutes: Vercel logs + Slack #funnel-errors and #payment-errors',
                     ],
                     tags: ['git', 'vercel', 'workflow'],
                 },
                 {
                     id: 'dep-2-2',
                     title: 'Post-deployment verification',
-                    description: 'After every production deployment, verify these within 5 minutes.',
+                    description: 'After every production deployment, verify these within 5 minutes to catch issues quickly.',
                     status: 'info',
                     substeps: [
-                        'Hit health check: curl https://calorai.ai/api/monitoring/funnel-health',
-                        'Verify response: {"status":"healthy"} with HTTP 200',
-                        'Check Sentry: no new errors spiking in the last 10 minutes',
+                        'Health check: visit https://calorai.ai/api/monitoring/funnel-health — expect {"status":"healthy"}',
+                        'Check Sentry: no new error spikes in the last 10 minutes',
                         'Check Slack #funnel-errors and #payment-errors: no unexpected alerts',
                         'Visit calorai.ai/form → navigate through 2-3 quiz steps to verify rendering',
-                        'Visit calorai.ai/payment → verify Stripe Elements load correctly',
+                        'Visit calorai.ai/payment → verify Stripe Elements load without errors',
                     ],
                     tags: ['post-deploy', 'verification'],
                 },
                 {
                     id: 'dep-2-3',
-                    title: 'Vercel build configuration',
-                    description: 'Key Vercel project settings for the CalorAI funnel.',
+                    title: 'Vercel project configuration',
+                    description: 'Key Vercel project settings for the CalorAI funnel. Verify these are correct if onboarding a new team member.',
                     status: 'info',
                     substeps: [
-                        'Framework: Next.js (auto-detected)',
-                        'Build command: npm run build (or next build)',
+                        'Framework: Next.js (auto-detected from package.json)',
+                        'Build command: npm run build',
                         'Output directory: .next',
                         'Node.js version: 20.x (LTS)',
-                        'Root directory: / (monorepo not used)',
+                        'Root directory: / (no monorepo setup)',
                         'Production branch: main',
                     ],
                     tags: ['vercel', 'config'],
@@ -651,47 +625,43 @@ npm run lint
                 {
                     id: 'dep-3-1',
                     title: 'Instant rollback via Vercel UI',
-                    description: 'Vercel keeps all previous deployments. Rollback takes under 30 seconds.',
+                    description: 'Vercel keeps all previous deployments. Promoting an old deployment to production takes under 30 seconds with no rebuild required.',
                     status: 'done',
                     substeps: [
-                        '1. Go to Vercel → Project → Deployments',
+                        '1. Go to Vercel → Project → Deployments tab',
                         '2. Find the last successful deployment (green checkmark)',
-                        '3. Click ⋯ menu → "Promote to Production"',
-                        '4. Confirm — the old deployment becomes live immediately (no rebuild)',
-                        '5. Verify health check returns healthy',
+                        '3. Click the ⋯ menu → "Promote to Production"',
+                        '4. Confirm — the old deployment becomes live immediately, no rebuild needed',
+                        '5. Verify health check returns healthy after promotion',
                     ],
                     tags: ['rollback', 'vercel', 'emergency'],
                 },
                 {
                     id: 'dep-3-2',
-                    title: 'Git revert rollback (for code history)',
-                    description: 'When a full git revert is needed in addition to the Vercel rollback.',
+                    title: 'Git revert rollback',
+                    description: 'When a code-level revert in git history is also needed alongside the Vercel rollback.',
                     status: 'info',
-                    code: `# Revert the last commit:
-git revert HEAD --no-edit
-git push origin main
-
-# Revert a specific commit:
-git revert <commit-hash> --no-edit
-git push origin main
-
-# Revert multiple commits:
-git revert HEAD~3..HEAD --no-edit
-git push origin main`,
+                    substeps: [
+                        'Revert the last commit: git revert HEAD --no-edit, then git push origin main',
+                        'Revert a specific commit: git revert <commit-hash> --no-edit, then push',
+                        'Revert multiple commits: git revert HEAD~3..HEAD --no-edit, then push',
+                        'Each revert creates a new commit — it does not overwrite history',
+                        'After reverting: verify Vercel redeploys with the reverted code',
+                    ],
                     tags: ['git', 'rollback'],
                 },
                 {
                     id: 'dep-3-3',
                     title: 'When to trigger emergency rollback',
-                    description: 'Criteria for initiating an emergency rollback.',
+                    description: 'If any of these conditions appear within 10 minutes of a deployment, initiate a rollback immediately.',
                     status: 'critical',
                     substeps: [
-                        '• Payment page shows error to users (Stripe Elements not loading)',
-                        '• 5+ payment_error alerts in Slack within 10 minutes of deployment',
-                        '• Health check returns HTTP 503 (degraded or down)',
-                        '• Quiz does not load or crashes on first step',
-                        '• Blank white screen visible (FunnelErrorBoundary not loading fallback)',
-                        'When in doubt: rollback first, investigate second. Revenue > debugging time.',
+                        'Payment page shows an error to users or Stripe Elements fail to load',
+                        '5 or more payment_error alerts appear in Slack within 10 minutes',
+                        'Health check returns HTTP 503 (degraded or down status)',
+                        'Quiz does not load or crashes on the first step',
+                        'Users see a blank white screen (FunnelErrorBoundary fallback not showing)',
+                        'Rule: rollback first, investigate second — revenue takes priority over debugging time',
                     ],
                     tags: ['emergency', 'critical', 'rollback'],
                 },
@@ -705,14 +675,14 @@ git push origin main`,
                 {
                     id: 'dep-4-1',
                     title: 'Database schema changes',
-                    description: 'Any Supabase schema changes require coordination with the backend.',
+                    description: 'Supabase schema changes require coordination across the funnel and n8n workflows. Never make changes directly in the Supabase UI without a tested migration.',
                     status: 'info',
                     substeps: [
-                        'Never make schema changes directly in Supabase — always use migrations',
-                        'Test migration on Supabase staging project first',
-                        'Coordinate with n8n workflows: schema changes may break existing webhook payloads',
-                        'After migration: test end-to-end user profile save flow',
-                        'Verify health check endpoint still returns healthy after schema change',
+                        'Never make schema changes directly in Supabase — write a migration file',
+                        'Test the migration on a Supabase staging project first',
+                        'Coordinate with n8n workflows — schema changes may break existing webhook payloads',
+                        'After running the migration: test the full end-to-end user profile save flow',
+                        'Verify health check endpoint still returns healthy after the schema change',
                     ],
                     tags: ['supabase', 'database', 'migrations'],
                 },
@@ -725,28 +695,27 @@ git push origin main`,
             steps: [
                 {
                     id: 'dep-5-1',
-                    title: 'Stripe product and price ID management',
-                    description: 'Price IDs are hardcoded in the payment page. Changes require a deploy.',
+                    title: 'Stripe price ID management',
+                    description: 'Price IDs are referenced directly in payment/page.tsx. Any pricing change requires updating the code and deploying.',
                     status: 'warning',
                     substeps: [
-                        'Monthly plan price ID: referenced in payment/page.tsx',
-                        'Yearly plan price ID: referenced in payment/page.tsx',
-                        'When updating pricing: update Stripe first, get new price ID, then update code + deploy',
-                        'Never delete old Stripe prices — archive them (existing subscriptions reference them)',
-                        'After price change: verify both monthly and yearly plan selection in Playwright test',
+                        'Monthly plan and yearly plan price IDs are referenced in payment/page.tsx',
+                        'When updating pricing: create new Stripe price first, copy the new price ID, then update code',
+                        'Never delete old Stripe prices — archive them — existing subscriptions still reference them',
+                        'After a price change: verify both monthly and yearly plan selection works in Playwright test',
                     ],
                     tags: ['stripe', 'pricing', 'deploy'],
                 },
                 {
                     id: 'dep-5-2',
                     title: 'Stripe webhook endpoint',
-                    description: 'Stripe sends subscription events to the funnel. Keep this configured correctly.',
+                    description: 'Stripe sends subscription lifecycle events to the funnel API. Keep the endpoint URL and signing secret in sync.',
                     status: 'info',
                     substeps: [
-                        'Webhook URL: https://calorai.ai/api/stripe-webhook (or similar)',
-                        'Events: customer.subscription.created, customer.subscription.updated, customer.subscription.deleted, invoice.payment_failed',
-                        'Verify webhook signing secret matches STRIPE_WEBHOOK_SECRET in Vercel env',
-                        'After any Vercel domain change: update webhook URL in Stripe dashboard',
+                        'Webhook URL configured in Stripe dashboard: https://calorai.ai/api/stripe-webhook',
+                        'Events subscribed: customer.subscription.created/.updated/.deleted, invoice.payment_failed',
+                        'Verify STRIPE_WEBHOOK_SECRET in Vercel matches the signing secret shown in Stripe dashboard',
+                        'After any Vercel domain change: update the webhook URL in the Stripe dashboard immediately',
                     ],
                     tags: ['stripe', 'webhook'],
                 },

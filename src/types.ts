@@ -11,8 +11,6 @@ export interface SOPStep {
     title: string;
     description: string;
     status: StepStatus;
-    code?: string;
-    notes?: string;
     substeps?: string[];
     tags?: string[];
 }
@@ -65,3 +63,12 @@ export interface Activity {
     sopSlug?: string;
     timestamp: string;
 }
+
+// Persisted overrides for interactive state
+export type StepStatusOverrides = Record<string, StepStatus>; // stepId → status
+export type ChecklistOverrides = Record<string, StepStatus>;  // checklistItemId → status
+export type SOPOverrides = {
+    steps: StepStatusOverrides;
+    checklist: ChecklistOverrides;
+};
+export type AllSOPOverrides = Record<string, SOPOverrides>; // sopSlug → overrides
