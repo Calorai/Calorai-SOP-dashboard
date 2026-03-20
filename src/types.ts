@@ -1,0 +1,67 @@
+// =============================================
+// CalorAI SOP Dashboard — Types
+// =============================================
+
+export type SOPStatus = 'active' | 'draft' | 'review' | 'archived';
+export type StepStatus = 'done' | 'warning' | 'critical' | 'info' | 'pending';
+export type MemberRole = 'owner' | 'admin' | 'member' | 'viewer';
+
+export interface SOPStep {
+    id: string;
+    title: string;
+    description: string;
+    status: StepStatus;
+    code?: string;
+    notes?: string;
+    substeps?: string[];
+    tags?: string[];
+}
+
+export interface SOPSection {
+    id: string;
+    title: string;
+    icon: string;
+    steps: SOPStep[];
+}
+
+export interface SOP {
+    id: string;
+    title: string;
+    slug: 'monitoring' | 'testing' | 'deployment';
+    description: string;
+    version: string;
+    lastUpdated: string;
+    status: SOPStatus;
+    category: string;
+    owner: string;
+    sections: SOPSection[];
+    checklist: ChecklistItem[];
+}
+
+export interface ChecklistItem {
+    id: string;
+    label: string;
+    status: StepStatus;
+    required: boolean;
+}
+
+export interface Member {
+    id: string;
+    name: string;
+    email: string;
+    role: MemberRole;
+    avatar?: string;
+    addedAt: string;
+    lastSeen?: string;
+    initials: string;
+    color: string;
+}
+
+export interface Activity {
+    id: string;
+    memberId: string;
+    memberName: string;
+    action: string;
+    sopSlug?: string;
+    timestamp: string;
+}
